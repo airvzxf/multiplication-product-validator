@@ -1,4 +1,4 @@
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn bin() -> Command {
     Command::new(env!("CARGO_BIN_EXE_multiplication-product-validator"))
@@ -61,6 +61,43 @@ fn accepts_an_explicit_thread_count() {
 fn rejects_zero_threads() {
     let output = bin().args(["12", "--no-csv", "-j", "0"]).output().unwrap();
     assert!(!output.status.success());
+}
+
+#[test]
+fn rejects_more_than_1024_threads() {
+    let output = bin()
+        .args(["12", "--no-csv", "-j", "1025"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.contains("1..=1024"), "{stderr}");
+}
+
+#[test]
+fn writes_the_csv_when_stdout_is_closed() {
+    let dir = std::env::temp_dir().join(format!("mpv-cli-closed-stdout-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut child = bin()
+        .current_dir(&dir)
+        .args(["720720", "--name", "out"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Close the read end before the program writes, as `| head -n 0` does:
+    // the pairs and the "CSV file generated" line then both hit a broken pipe.
+    drop(child.stdout.take());
+    let output = child.wait_with_output().unwrap();
+    let csv = std::fs::read_to_string(dir.join("out.csv"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.is_empty(), "{stderr}");
+    let csv = csv.unwrap_or_else(|e| panic!("no CSV file: {e}"));
+    // The header and the 120 pairs of 720720.
+    assert_eq!(csv.lines().count(), 121);
+    assert_eq!(csv.lines().last(), Some("840,858,720720"));
 }
 
 #[test]
