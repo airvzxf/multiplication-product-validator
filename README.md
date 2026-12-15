@@ -64,7 +64,9 @@ The CSV file has the columns `Multiplier,Multiplicand,Product`.
   the product of two primes of about 19 digits each, takes about 0.1 s on
   8 threads.
 - **`trial`**: tests every candidate up to the square root, which is only
-  practical up to about 10^20. Kept for comparison.
+  practical up to about 10^20. It also takes the prime factorization from
+  those pairs, dividing the number by each multiplier in ascending order,
+  so it never uses the `factorize` code. Kept for comparison.
 
 Both methods run on a pool of worker threads that splits the work into
 small batches; an idle worker takes pending batches from a busy one, so no

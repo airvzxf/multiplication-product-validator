@@ -96,6 +96,41 @@ pub fn factor_pairs_trial(n: u128) -> Vec<FactorPair> {
         .collect()
 }
 
+/// Derives the prime factorization of `n` from all its factor pairs,
+/// ordered by ascending multiplier as [`factor_pairs_trial`] returns them,
+/// without calling [`factorize`]. Returns an empty vector for `n <= 1`.
+///
+/// Divides `n` by each multiplier in ascending order, as many times as it
+/// goes in. A composite multiplier never divides what is left, because its
+/// prime factors are smaller multipliers that were already divided out
+/// completely. Every prime factor up to `isqrt(n)` is a multiplier, and at
+/// most one prime factor is larger, so what is left at the end is 1 or that
+/// prime, which goes last because it is larger than every multiplier.
+pub fn factorization_from_pairs(n: u128, pairs: &[FactorPair]) -> Vec<(u128, u32)> {
+    let mut factors = Vec::new();
+    if n <= 1 {
+        return factors;
+    }
+    let mut rest = n;
+    for &(multiplier, _) in pairs {
+        if multiplier < 2 {
+            continue;
+        }
+        let mut exponent = 0;
+        while rest % multiplier == 0 {
+            rest /= multiplier;
+            exponent += 1;
+        }
+        if exponent > 0 {
+            factors.push((multiplier, exponent));
+        }
+    }
+    if rest > 1 {
+        factors.push((rest, 1));
+    }
+    factors
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,6 +189,62 @@ mod tests {
             963_761_198_400, // 6720 divisors
         ] {
             assert_eq!(factor_pairs(n), factor_pairs_trial(n), "n={n}");
+        }
+    }
+
+    #[test]
+    fn factorization_from_trial_pairs_matches_factorize() {
+        for n in 0..20_000 {
+            let pairs = factor_pairs_trial(n);
+            assert_eq!(factorization_from_pairs(n, &pairs), factorize(n), "n={n}");
+        }
+    }
+
+    #[test]
+    fn factorization_from_pairs_of_known_values() {
+        let cases: [(u128, &[(u128, u32)]); 9] = [
+            // Prime: the only multiplier is 1, so all of n is left over.
+            (1_000_000_007, &[(1_000_000_007, 1)]),
+            // One prime factor above the square root.
+            (2_000_000_014, &[(2, 1), (1_000_000_007, 1)]),
+            // The square of a prime: the root itself is a multiplier.
+            (1_000_003 * 1_000_003, &[(1_000_003, 2)]),
+            // Two close primes, one on each side of the square root.
+            (19_973 * 20_947, &[(19_973, 1), (20_947, 1)]),
+            (600_851_475_143, &[(71, 1), (839, 1), (1471, 1), (6857, 1)]),
+            (
+                u128::MAX,
+                &[
+                    (3, 1),
+                    (5, 1),
+                    (17, 1),
+                    (257, 1),
+                    (641, 1),
+                    (65_537, 1),
+                    (274_177, 1),
+                    (6_700_417, 1),
+                    (67_280_421_310_721, 1),
+                ],
+            ),
+            // A left-over prime above u64::MAX: 2^127 - 1 is a Mersenne prime.
+            (u128::MAX - 1, &[(2, 1), ((1 << 127) - 1, 1)]),
+            // The square of the largest prime below 2^64.
+            (
+                (u128::from(u64::MAX) - 58).pow(2),
+                &[(u128::from(u64::MAX) - 58, 2)],
+            ),
+            (1 << 127, &[(2, 127)]),
+        ];
+        for (n, expected) in cases {
+            // Trial division where it is fast. factor_pairs gives the same
+            // pairs (see trial_and_factorization_agree) and also handles the
+            // values too large for trial division.
+            let pairs = if n.isqrt() <= 1 << 21 {
+                factor_pairs_trial(n)
+            } else {
+                factor_pairs(n)
+            };
+            assert_eq!(factorization_from_pairs(n, &pairs), expected, "n={n}");
         }
     }
 

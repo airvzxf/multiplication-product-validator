@@ -1,7 +1,9 @@
 //! Long-running checks, ignored by default. The quality-nightly workflow
 //! runs them with `cargo test --release -- --ignored`.
 
-use multiplication_product_validator::{factor_pairs, factor_pairs_trial, factorize, is_prime};
+use multiplication_product_validator::{
+    factor_pairs, factor_pairs_trial, factorization_from_pairs, factorize, is_prime,
+};
 
 /// Deterministic xorshift generator, so a failure is reproducible.
 struct XorShift(u64);
@@ -30,7 +32,9 @@ fn check_factorization(n: u128) {
 #[ignore = "slow; run by the quality-nightly workflow"]
 fn both_methods_agree_below_one_million() {
     for n in 0..1_000_000 {
-        assert_eq!(factor_pairs(n), factor_pairs_trial(n), "n={n}");
+        let trial = factor_pairs_trial(n);
+        assert_eq!(factor_pairs(n), trial, "n={n}");
+        assert_eq!(factorization_from_pairs(n, &trial), factorize(n), "n={n}");
     }
 }
 
