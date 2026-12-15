@@ -46,7 +46,7 @@ CSV file generated: product-validated.csv
 |---|---|
 | `--name <NAME>` | Name of the CSV file, without extension (default `product-validated`). |
 | `--no-csv` | Do not write the CSV file. |
-| `-j, --threads <N>` | Worker threads (default: logical cores minus one). |
+| `-j, --threads <N>` | Worker threads, from 1 to 1024 (default: logical cores minus one). |
 | `--method <METHOD>` | `factorize` (default) or `trial`. |
 
 The CSV file has the columns `Multiplier,Multiplicand,Product`.

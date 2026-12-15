@@ -7,6 +7,11 @@ use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
 
+/// Largest accepted `--threads`. Starting the pool takes longer than linear
+/// time in the thread count, so a huge value would stall the program before
+/// any work starts, and no machine needs more threads than this.
+const MAX_THREADS: i64 = 1024;
+
 /// A CLI tool to find all two-factor multiplications for a given product.
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
@@ -23,8 +28,8 @@ struct Cli {
     #[arg(long, conflicts_with = "name")]
     no_csv: bool,
 
-    /// Number of worker threads [default: logical cores minus one].
-    #[arg(short = 'j', long, value_parser = clap::value_parser!(u16).range(1..))]
+    /// Number of worker threads, from 1 to 1024 [default: logical cores minus one].
+    #[arg(short = 'j', long, value_parser = clap::value_parser!(u16).range(1..=MAX_THREADS))]
     threads: Option<u16>,
 
     /// How to search for the factor pairs.
@@ -62,13 +67,9 @@ fn main() -> ExitCode {
         Method::Trial => factor_pairs_trial(number),
     };
 
-    if let Err(e) = print_pairs(&multiplications, number, &factors) {
-        // A closed pipe (e.g. `| head`) is not an error worth reporting.
-        if e.kind() != io::ErrorKind::BrokenPipe {
-            eprintln!("Error writing to stdout: {e}");
-            return ExitCode::FAILURE;
-        }
-        return ExitCode::SUCCESS;
+    if let Err(e) = ignore_broken_pipe(print_pairs(&multiplications, number, &factors)) {
+        eprintln!("Error writing to stdout: {e}");
+        return ExitCode::FAILURE;
     }
 
     if !cli.no_csv {
@@ -77,10 +78,24 @@ fn main() -> ExitCode {
             eprintln!("Error generating CSV file {file_name}: {e}");
             return ExitCode::FAILURE;
         }
-        println!("CSV file generated: {file_name}");
+        let message = writeln!(io::stdout(), "CSV file generated: {file_name}");
+        if let Err(e) = ignore_broken_pipe(message) {
+            eprintln!("Error writing to stdout: {e}");
+            return ExitCode::FAILURE;
+        }
     }
 
     ExitCode::SUCCESS
+}
+
+/// Treats a closed stdout (e.g. `| head`) as success: the reader has all it
+/// wanted, so it is not an error worth reporting, and the CSV file is still
+/// written.
+fn ignore_broken_pipe(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        other => other,
+    }
 }
 
 fn print_pairs(
@@ -112,4 +127,18 @@ fn generate_csv(multiplications: &[FactorPair], number: u128, file_name: &str) -
         writeln!(file, "{multiplier},{multiplicand},{number}")?;
     }
     file.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn threads_range_is_1_to_1024() {
+        let parse = |threads: &str| Cli::try_parse_from(["mpv", "12", "-j", threads]);
+        assert!(parse("1").is_ok());
+        assert!(parse("1024").is_ok());
+        assert!(parse("0").is_err());
+        assert!(parse("1025").is_err());
+    }
 }
