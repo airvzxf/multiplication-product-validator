@@ -122,17 +122,19 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
 
 1. Merge the release PR opened by release-plz. It bumps the version in
    `Cargo.toml` and adds the `CHANGELOG.md` entries.
-2. Sign and push the tag on the merge commit:
+2. Sign the tag on the merge commit with the maintainer's PGP key
+   (long ID `4CC61D0BC2EBC674`) and push it:
 
    ```bash
    git switch main && git pull
-   git tag -s vX.Y.Z -m 'release: vX.Y.Z'
+   git -c gpg.format=openpgp tag -s -u 4CC61D0BC2EBC674 vX.Y.Z -m 'release: vX.Y.Z'
    git push origin vX.Y.Z
    ```
 
 3. `release.yml` checks that the tag is signed by a key in
-   `.github/trusted-signers`, is on `main` and matches `Cargo.toml`, then
-   publishes the GitHub Release.
+   `.github/trusted-signers` (SSH) or `.github/trusted-signers.asc` (PGP),
+   is on `main` and matches `Cargo.toml`, then publishes the GitHub
+   Release.
 
 ### Contributing
 
