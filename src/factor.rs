@@ -226,10 +226,20 @@ const RHO_MAX_CYCLE: u64 = 1 << 16;
 /// without paying ECM's setup cost.
 const RHO_HEAD_START: u64 = 1 << 12;
 
+/// Why a rho run ended without a factor.
+#[derive(Debug, PartialEq, Eq)]
+enum RhoFailure {
+    /// The sequence cycled modulo every prime factor of `n` at the same step
+    /// (gcd = `n`). Another `c` gives other cycles and may split `n`.
+    Collapsed,
+    /// The cycle length exceeded `max_cycle`, or `stop` was raised.
+    GaveUp,
+}
+
 /// Pollard's rho with Brent's cycle detection on the odd composite `n`,
-/// using `f(x) = x^2 + c`. Returns a non-trivial factor, or `None` if this
-/// `c` failed, the cycle length exceeded `max_cycle`, or `stop` was raised.
-fn pollard_brent(n: u128, c: u128, max_cycle: u64, stop: &AtomicBool) -> Option<u128> {
+/// using `f(x) = x^2 + c`. Returns a non-trivial factor, or why this run
+/// found none.
+fn pollard_brent(n: u128, c: u128, max_cycle: u64, stop: &AtomicBool) -> Result<u128, RhoFailure> {
     /// Differences multiplied together before each gcd.
     const BATCH: u64 = 128;
 
@@ -246,20 +256,20 @@ fn pollard_brent(n: u128, c: u128, max_cycle: u64, stop: &AtomicBool) -> Option<
 
     while g == 1 {
         if r > max_cycle || stop.load(Ordering::Relaxed) {
-            return None;
+            return Err(RhoFailure::GaveUp);
         }
         x = y;
         for i in 0..r {
             y = step(y);
             // Long cycles must not delay a stop raised by ECM.
             if i % 4096 == 4095 && stop.load(Ordering::Relaxed) {
-                return None;
+                return Err(RhoFailure::GaveUp);
             }
         }
         let mut k = 0;
         while k < r && g == 1 {
             if k % 4096 == 0 && stop.load(Ordering::Relaxed) {
-                return None;
+                return Err(RhoFailure::GaveUp);
             }
             ys = y;
             for _ in 0..BATCH.min(r - k) {
@@ -282,7 +292,24 @@ fn pollard_brent(n: u128, c: u128, max_cycle: u64, stop: &AtomicBool) -> Option<
             }
         }
     }
-    (g != n).then_some(g)
+    if g == n {
+        Err(RhoFailure::Collapsed)
+    } else {
+        Ok(g)
+    }
+}
+
+/// Runs [`pollard_brent`] with `c`, `c + 1`, … until one splits `n`. A
+/// collapse moves on to the next constant; reaching `max_cycle` or a raised
+/// `stop` returns `None`.
+fn rho(n: u128, mut c: u128, max_cycle: u64, stop: &AtomicBool) -> Option<u128> {
+    loop {
+        match pollard_brent(n, c, max_cycle, stop) {
+            Ok(factor) => return Some(factor),
+            Err(RhoFailure::Collapsed) => c += 1,
+            Err(RhoFailure::GaveUp) => return None,
+        }
+    }
 }
 
 /// Finds a non-trivial factor of the odd composite `n`, which has no factor
@@ -295,18 +322,21 @@ fn pollard_brent(n: u128, c: u128, max_cycle: u64, stop: &AtomicBool) -> Option<
 /// followed by ECM.
 fn find_factor(n: u128) -> u128 {
     let stop = AtomicBool::new(false);
-    if let Some(factor) = pollard_brent(n, 1, RHO_HEAD_START, &stop) {
+    if let Ok(factor) = pollard_brent(n, 1, RHO_HEAD_START, &stop) {
         return factor;
     }
+    // The constants below start after the head start's, which failed. Rho
+    // must not give up on a collapse: when both prime factors of `n` are
+    // small next to ECM's B1, every curve order is smooth modulo both, so
+    // ECM only ever finds gcd = `n` and cannot split it.
     if rayon::current_num_threads() < 2 {
-        return pollard_brent(n, 2, RHO_MAX_CYCLE, &stop)
+        return rho(n, 2, RHO_MAX_CYCLE, &stop)
             .or_else(|| ecm::find_factor(n, &stop))
             .expect("ECM runs until it finds a factor unless stopped");
     }
-    let (rho, ecm) = rayon::join(
+    let (rho_factor, ecm_factor) = rayon::join(
         || {
-            // A different constant than the head start, which already failed.
-            let factor = pollard_brent(n, 2, u64::MAX, &stop);
+            let factor = rho(n, 2, u64::MAX, &stop);
             if factor.is_some() {
                 stop.store(true, Ordering::Relaxed);
             }
@@ -320,7 +350,8 @@ fn find_factor(n: u128) -> u128 {
             factor
         },
     );
-    rho.or(ecm)
+    rho_factor
+        .or(ecm_factor)
         .expect("ECM runs until it finds a factor unless rho found one")
 }
 
@@ -411,6 +442,9 @@ pub fn factorize(mut n: u128) -> Vec<(u128, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
+    use std::thread;
+    use std::time::Duration;
 
     /// Reference primality test by trial division.
     fn is_prime_naive(n: u128) -> bool {
@@ -525,5 +559,84 @@ mod tests {
                 (67_280_421_310_721, 1),
             ]
         );
+    }
+
+    #[test]
+    fn rho_moves_to_the_next_constant_only_after_a_collapse() {
+        let (p, q) = (19_973u128, 20_947u128);
+        let n = p * q;
+        let stop = AtomicBool::new(false);
+        for c in [1, 2] {
+            assert_eq!(
+                pollard_brent(n, c, u64::MAX, &stop),
+                Err(RhoFailure::Collapsed),
+                "c = {c}"
+            );
+        }
+        let factor = rho(n, 1, u64::MAX, &stop).expect("a later constant splits n");
+        assert!(factor == p || factor == q, "{factor} does not divide {n}");
+
+        // A cycle limit too small to reach either factor gives up at once.
+        assert_eq!(pollard_brent(n, 3, 1, &stop), Err(RhoFailure::GaveUp));
+        assert_eq!(rho(n, 3, 1, &stop), None);
+
+        stop.store(true, Ordering::Relaxed);
+        assert_eq!(
+            pollard_brent(n, 3, u64::MAX, &stop),
+            Err(RhoFailure::GaveUp)
+        );
+        assert_eq!(rho(n, 1, u64::MAX, &stop), None);
+    }
+
+    /// Factorizes each of `values` on a new rayon pool of `threads` threads.
+    /// Panics if that takes longer than `limit`, so a hang fails the test
+    /// instead of stalling the whole run.
+    fn factorize_on_pool(
+        threads: usize,
+        values: &[u128],
+        limit: Duration,
+    ) -> Vec<Vec<(u128, u32)>> {
+        let values = values.to_vec();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .expect("a rayon pool can be built");
+            let factors = pool.install(|| values.iter().map(|&n| factorize(n)).collect());
+            // The receiver is gone if the test already timed out.
+            let _ = sender.send(factors);
+        });
+        receiver
+            .recv_timeout(limit)
+            .unwrap_or_else(|_| panic!("factorization on {threads} thread(s) took over {limit:?}"))
+    }
+
+    #[test]
+    fn factorize_semiprimes_where_rho_collapses_with_the_first_constants() {
+        // For each of these, rho with c = 1 and with c = 2 finds both prime
+        // factors in the same step (gcd = n), and ECM cannot split them
+        // either: both factors are small enough that every curve order is
+        // smooth for both at once.
+        let cases: [(u128, u128); 6] = [
+            (19_973, 20_947),
+            (1_031, 2_389),
+            (1_031, 2_677),
+            (1_061, 2_731),
+            (1_163, 3_643),
+            (1_283, 2_729),
+        ];
+        let values: Vec<u128> = cases.iter().map(|&(p, q)| p * q).collect();
+        let expected: Vec<Vec<(u128, u32)>> =
+            cases.iter().map(|&(p, q)| vec![(p, 1), (q, 1)]).collect();
+        // One thread takes the bounded-rho-then-ECM path; more threads race
+        // rho against ECM.
+        for threads in [1, 2, 4] {
+            assert_eq!(
+                factorize_on_pool(threads, &values, Duration::from_secs(30)),
+                expected,
+                "{threads} thread(s)"
+            );
+        }
     }
 }
