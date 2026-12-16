@@ -21,9 +21,5 @@
 #
 # PGP-signed tags are checked against `.github/trusted-signers.asc`,
 # which holds the RSA key `82DE44111B30F91F55BCEB1F414687A3CD7E65B9`
-# (long ID `414687A3CD7E65B9`) and the Ed25519 key
-# `C45BC7D2FF939BE4E68BE2444CC61D0BC2EBC674` (long ID
-# `4CC61D0BC2EBC674`), which signs the tags from v0.1.2 on. The
-# Ed25519 key expires on 2028-06-23: export it into the `.asc` again
-# when its expiry is extended.
+# (long ID `414687A3CD7E65B9`), which signs the release tags.
 airvzxf@github ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPq6Zvvu+eTZQ0hUb/vHC5EfPEGvy1hTc0Psq9W2TMdz
