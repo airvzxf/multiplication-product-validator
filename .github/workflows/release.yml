@@ -102,7 +102,8 @@ jobs:
           } >&2
           exit 1
 
-  # The tag must be signed by a key listed in .github/trusted-signers.
+  # The tag must be signed by a key listed in .github/trusted-signers (SSH)
+  # or .github/trusted-signers.asc (PGP).
   # The allow-list is read from origin/main, not from the tagged tree, so
   # removing a key on main revokes it for every later release.
   verify-tag-signature:
@@ -154,7 +155,7 @@ jobs:
             exit 0
           fi
           {
-            echo "ERROR: ${TAG} is unsigned or signed by a key not in .github/trusted-signers."
+            echo "ERROR: ${TAG} is unsigned or signed by a key not in .github/trusted-signers or .github/trusted-signers.asc."
             echo "Fix: re-create it with the maintainer's signing key:"
             echo "  git tag -d ${TAG} && git push origin :refs/tags/${TAG}"
             echo "  git tag -s ${TAG} -m 'release: ${TAG}' <commit>"
@@ -183,7 +184,7 @@ jobs:
 
       # Same pinned toolchain as rust-toolchain.toml, for reproducible
       # artifacts. No cache: release builds start cold on purpose.
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: 1.100.0
           targets: ${{ matrix.target }}
@@ -271,7 +272,7 @@ jobs:
           cat RELEASE_NOTES.md
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           name: ${{ needs.validate-tag-input.outputs.tag }}
           tag_name: ${{ needs.validate-tag-input.outputs.tag }}

@@ -16,6 +16,10 @@
 # revocation structurally impossible because the trust anchor
 # would be the same object being verified.
 #
-# Current entry: `airvzxf@github` (ED25519, used for both commits
-# and tags via `gpg.format = ssh` + `commit.gpgsign = true`).
+# Current entry: `airvzxf@github` (ED25519), which signed the
+# SSH-signed tags v0.1.0 and v0.1.1. It stays so they keep verifying.
+#
+# PGP-signed tags are checked against `.github/trusted-signers.asc`,
+# which holds the RSA key `82DE44111B30F91F55BCEB1F414687A3CD7E65B9`
+# (long ID `414687A3CD7E65B9`), which signs the release tags.
 airvzxf@github ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPq6Zvvu+eTZQ0hUb/vHC5EfPEGvy1hTc0Psq9W2TMdz
