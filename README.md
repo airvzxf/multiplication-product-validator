@@ -131,10 +131,14 @@ Commits follow [Conventional Commits](https://www.conventionalcommits.org/).
    git push origin vX.Y.Z
    ```
 
-3. `release.yml` checks that the tag is signed by a key in
-   `.github/trusted-signers` (SSH) or `.github/trusted-signers.asc` (PGP),
-   is on `main` and matches `Cargo.toml`, then publishes the GitHub
-   Release.
+3. `release.yml` checks that the tag is PGP-signed by a key in
+   `.github/trusted-signers.asc` (read from `origin/main`), is on
+   `main` and matches `Cargo.toml`, then publishes the GitHub Release.
+   To verify a tag locally against the allow-list:
+
+   ```bash
+   GNUPGHOME=$(mktemp -d) sh -c 'gpg --import .github/trusted-signers.asc && git -c gpg.format=openpgp verify-tag --raw vX.Y.Z'
+   ```
 
 ### Contributing
 
