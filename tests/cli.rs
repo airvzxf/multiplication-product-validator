@@ -101,16 +101,22 @@ fn writes_the_csv_when_stdout_is_closed() {
 }
 
 #[test]
-fn both_methods_print_the_same_pairs() {
-    let run = |method: &str| {
+fn both_methods_print_the_same_pairs_and_factorization() {
+    let run = |number: &str, method: &str| {
         let output = bin()
-            .args(["963761198400", "--no-csv", "--method", method])
+            .args([number, "--no-csv", "--method", method])
             .output()
             .unwrap();
         assert!(output.status.success());
-        output.stdout
+        String::from_utf8(output.stdout).unwrap()
     };
-    assert_eq!(run("factorize"), run("trial"));
+    // 6720 divisors; a prime; a prime factor above the square root; two
+    // close primes, one on each side of the square root; and 1.
+    for number in ["963761198400", "1000000007", "2000000014", "418374431", "1"] {
+        let trial = run(number, "trial");
+        assert!(trial.contains("Prime factorization: "), "{trial}");
+        assert_eq!(run(number, "factorize"), trial, "number={number}");
+    }
 }
 
 #[test]

@@ -1,7 +1,7 @@
 use clap::{Parser, ValueEnum};
 use multiplication_product_validator::{
-    FactorPair, default_threads, factor_pairs_from, factor_pairs_trial, factorize,
-    format_factorization, init_thread_pool,
+    FactorPair, default_threads, factor_pairs_from, factor_pairs_trial, factorization_from_pairs,
+    factorize, format_factorization, init_thread_pool,
 };
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
@@ -61,10 +61,19 @@ fn main() -> ExitCode {
         eprintln!("Error creating the thread pool: {e}");
         return ExitCode::FAILURE;
     }
-    let factors = factorize(number);
-    let multiplications = match cli.method {
-        Method::Factorize => factor_pairs_from(number, &factors),
-        Method::Trial => factor_pairs_trial(number),
+    // The trial method takes its factorization from its own pairs, so it
+    // stays an independent check of the fast path and works even if
+    // `factorize` does not.
+    let (multiplications, factors) = match cli.method {
+        Method::Factorize => {
+            let factors = factorize(number);
+            (factor_pairs_from(number, &factors), factors)
+        }
+        Method::Trial => {
+            let pairs = factor_pairs_trial(number);
+            let factors = factorization_from_pairs(number, &pairs);
+            (pairs, factors)
+        }
     };
 
     if let Err(e) = ignore_broken_pipe(print_pairs(&multiplications, number, &factors)) {
