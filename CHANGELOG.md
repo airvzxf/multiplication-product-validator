@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3](https://github.com/airvzxf/multiplication-product-validator/compare/v0.1.2...v0.1.3) - 2026-12-18
+
+### Dependencies
+
+- Bump clap from 4.6.9 to 4.6.10 ([#17](https://github.com/airvzxf/multiplication-product-validator/pull/17))
+
+### Fixed
+
+- *(cli)* take the trial method's factorization from its own pairs ([#25](https://github.com/airvzxf/multiplication-product-validator/pull/25))
+- *(factor)* try the next rho constant when both factors cycle at once ([#23](https://github.com/airvzxf/multiplication-product-validator/pull/23))
+
 ## [0.1.2](https://github.com/airvzxf/multiplication-product-validator/compare/v0.1.1...v0.1.2) - 2026-12-15
 
 ### Fixed
